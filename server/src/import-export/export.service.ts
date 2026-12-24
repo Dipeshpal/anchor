@@ -7,7 +7,8 @@ import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { NoteState } from 'src/generated/prisma/enums';
 import { StorageConfig } from '../config/configuration';
-import { noteAttachmentDir } from '../notes/utils/attachment-storage.util';
+import { noteAttachmentKey } from '../notes/utils/attachment-storage.util';
+import { STORAGE, type StorageDriver } from '../storage/storage.types';
 import {
   buildManifest,
   ExportManifestV1,
@@ -54,6 +55,8 @@ export class ExportService {
     private prisma: PrismaService,
     @Inject(StorageConfig.KEY)
     private storageConfig: ConfigType<typeof StorageConfig>,
+    @Inject(STORAGE)
+    private readonly storage: StorageDriver,
   ) {}
 
   async streamExport(
@@ -99,7 +102,7 @@ export class ExportService {
   private appendAnchorEntries(
     archive: ZipArchive,
     manifest: ExportManifestV1,
-    diskPathByAttachmentId: Map<string, string>,
+    diskPathByAttachmentId: Map<string, Buffer>,
   ): void {
     archive.append(JSON.stringify(manifest, null, 2), {
       name: 'manifest.json',
@@ -107,14 +110,14 @@ export class ExportService {
 
     for (const note of manifest.notes) {
       for (const attachment of note.attachments) {
-        const filePath = diskPathByAttachmentId.get(attachment.id);
-        if (filePath) {
+        const data = diskPathByAttachmentId.get(attachment.id);
+        if (data) {
           // Media is already compressed; store without deflate
           const entry: ZipEntryData = {
             name: attachment.archivePath,
             store: true,
           };
-          archive.file(filePath, entry);
+          archive.append(data, entry);
         }
       }
     }
@@ -123,7 +126,7 @@ export class ExportService {
   private appendMarkdownEntries(
     archive: ZipArchive,
     manifest: ExportManifestV1,
-    diskPathByAttachmentId: Map<string, string>,
+    diskPathByAttachmentId: Map<string, Buffer>,
   ): void {
     const { entries, warnings } = planMarkdownExport(manifest);
 
@@ -137,13 +140,13 @@ export class ExportService {
         date: new Date(entry.updatedAt),
       });
       for (const attachment of entry.attachments) {
-        const filePath = diskPathByAttachmentId.get(attachment.attachmentId);
-        if (filePath) {
+        const data = diskPathByAttachmentId.get(attachment.attachmentId);
+        if (data) {
           const file: ZipEntryData = {
             name: attachment.archivePath,
             store: true,
           };
-          archive.file(filePath, file);
+          archive.append(data, file);
         }
       }
     }
@@ -151,7 +154,7 @@ export class ExportService {
 
   private async buildExportManifest(userId: string): Promise<{
     manifest: ExportManifestV1;
-    diskPathByAttachmentId: Map<string, string>;
+    diskPathByAttachmentId: Map<string, Buffer>;
   }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -192,7 +195,7 @@ export class ExportService {
       warnings: [],
     });
 
-    const diskPathByAttachmentId = this.verifyAttachmentFiles(
+    const diskPathByAttachmentId = await this.verifyAttachmentFiles(
       manifest,
       ownedNotes.concat(sharedNotes),
     );
@@ -236,10 +239,10 @@ export class ExportService {
    * a warning for each) so archiver doesn't abort mid-stream, and returns
    * the attachmentId -> absolute disk path map for the surviving entries.
    */
-  private verifyAttachmentFiles(
+  private async verifyAttachmentFiles(
     manifest: ExportManifestV1,
     rows: ExportNoteRow[],
-  ): Map<string, string> {
+  ): Promise<Map<string, Buffer>> {
     const storedFilenames = new Map(
       rows.flatMap((row) =>
         row.attachments.map(
@@ -247,17 +250,18 @@ export class ExportService {
         ),
       ),
     );
-    const diskPaths = new Map<string, string>();
+    const buffers = new Map<string, Buffer>();
 
     for (const note of manifest.notes) {
       const present: typeof note.attachments = [];
       for (const attachment of note.attachments) {
         const storedFilename = storedFilenames.get(attachment.id);
-        const filePath = storedFilename
-          ? this.attachmentFilePath(note.id, storedFilename)
+        const key = storedFilename
+          ? this.attachmentKey(note.id, storedFilename)
           : null;
-        if (filePath && fs.existsSync(filePath)) {
-          diskPaths.set(attachment.id, filePath);
+        const data = key ? await this.readObject(key) : null;
+        if (data) {
+          buffers.set(attachment.id, data);
           present.push(attachment);
         } else {
           manifest.warnings.push(
@@ -273,21 +277,25 @@ export class ExportService {
       0,
     );
 
-    return diskPaths;
+    return buffers;
   }
 
-  private attachmentFilePath(
-    noteId: string,
-    storedFilename: string,
-  ): string | null {
+  private attachmentKey(noteId: string, storedFilename: string): string | null {
     try {
-      return path.join(
-        noteAttachmentDir(this.storageConfig.attachmentsDir, noteId),
-        storedFilename,
-      );
+      return noteAttachmentKey(noteId, storedFilename);
     } catch {
       return null;
     }
+  }
+
+  private async readObject(key: string): Promise<Buffer | null> {
+    const object = await this.storage.get(key);
+    if (!object) return null;
+    const chunks: Buffer[] = [];
+    for await (const chunk of object.body) {
+      chunks.push(Buffer.from(chunk as Buffer));
+    }
+    return Buffer.concat(chunks);
   }
 
   private readServerVersion(): string | null {

@@ -5,7 +5,8 @@ import { ATTACHMENT_MAX_FILE_SIZE } from '../constants/notes.constants';
 import {
   assertValidAttachmentFile,
   attachmentTypeForMime,
-  noteAttachmentDir,
+  noteAttachmentKey,
+  noteAttachmentPrefix,
 } from './attachment-storage.util';
 
 const fileOf = (overrides: Partial<Express.Multer.File>): Express.Multer.File =>
@@ -35,19 +36,20 @@ describe('assertValidAttachmentFile', () => {
   });
 });
 
-describe('noteAttachmentDir', () => {
-  const root = '/data/uploads/attachments';
+describe('noteAttachmentKey', () => {
+  const noteId = '3b241101-e2bb-4255-8caf-4136c566a962';
 
-  it('names a folder inside the attachments folder', () => {
-    expect(
-      noteAttachmentDir(root, '3b241101-e2bb-4255-8caf-4136c566a962'),
-    ).toBe(`${root}/3b241101-e2bb-4255-8caf-4136c566a962`);
+  it('names an object inside the note prefix', () => {
+    expect(noteAttachmentPrefix(noteId)).toBe(`attachments/${noteId}`);
+    expect(noteAttachmentKey(noteId, 'file.png')).toBe(
+      `attachments/${noteId}/file.png`,
+    );
   });
 
   it.each(['..', '.', '', '../profiles', 'a/b', 'a\\b', '/etc', 'a\0b'])(
     'refuses %j, which could point somewhere else',
-    (noteId) => {
-      expect(() => noteAttachmentDir(root, noteId)).toThrow(
+    (badNoteId) => {
+      expect(() => noteAttachmentPrefix(badNoteId)).toThrow(
         BadRequestException,
       );
     },

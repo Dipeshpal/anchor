@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NoteAccessService } from '../notes/services/note-access.service';
 import { ImportNoteItemDto } from './dto/import-notes.dto';
 import { StorageConfig } from '../config/configuration';
+import { STORAGE } from '../storage/storage.types';
 import { SyncEmitterService } from '../sync/sync-emitter.service';
 import { createMockPrisma, MockPrismaService } from '../../test/prisma-mock';
 import { createMockSyncEmitter, asSyncEmitter } from '../../test/sync-mocks';
@@ -83,6 +84,21 @@ describe('ImportService.importNotes', () => {
             uploadsDir: '/data/uploads',
             profilesDir: '/data/uploads/profiles',
             attachmentsDir: '/data/uploads/attachments',
+          },
+        },
+        {
+          provide: STORAGE,
+          useValue: {
+            kind: 'local',
+            supportsDirectUpload: false,
+            put: vi.fn(),
+            get: vi.fn().mockResolvedValue(null),
+            exists: vi.fn().mockResolvedValue(false),
+            delete: vi.fn(),
+            deletePrefix: vi.fn(),
+            copy: vi.fn(),
+            presignUpload: vi.fn().mockResolvedValue(null),
+            presignDownload: vi.fn().mockResolvedValue(null),
           },
         },
       ],

@@ -13,9 +13,11 @@ import { deleteFileIfExists } from '../common/utils/file-system.util';
 import {
   assertValidAttachmentFile,
   attachmentTypeForMime,
-  noteAttachmentDir,
+  deleteStorageObject,
   writeAttachmentFile,
+  type StoredAttachment,
 } from '../notes/utils/attachment-storage.util';
+import { STORAGE, type StorageDriver } from '../storage/storage.types';
 import { toAttachmentResponse } from '../notes/dto/attachment-response.dto';
 import {
   SyncEmitterService,
@@ -56,6 +58,8 @@ export class ImportService {
     private syncEmitter: SyncEmitterService,
     @Inject(StorageConfig.KEY)
     private storageConfig: ConfigType<typeof StorageConfig>,
+    @Inject(STORAGE)
+    private readonly storage: StorageDriver,
   ) {}
 
   async importNotes(
@@ -363,17 +367,14 @@ export class ImportService {
 
     assertValidAttachmentFile(file);
 
-    const noteDir = noteAttachmentDir(
-      this.storageConfig.attachmentsDir,
-      noteId,
-    );
-
-    let stored: { storedFilename: string; filePath: string } | null = null;
+    let stored: StoredAttachment | null = null;
     try {
       stored = await writeAttachmentFile(
-        noteDir,
+        this.storage,
+        noteId,
         file.originalname,
         file.buffer,
+        file.mimetype,
       );
       const { storedFilename } = stored;
 
@@ -401,7 +402,7 @@ export class ImportService {
       return toAttachmentResponse(attachment);
     } catch {
       if (stored) {
-        await deleteFileIfExists(stored.filePath, this.logger);
+        await deleteStorageObject(this.storage, stored.key, this.logger);
       }
       throw coded(
         new BadRequestException('Failed to import attachment'),

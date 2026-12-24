@@ -1,6 +1,5 @@
 import { BadRequestException, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
-import * as fs from 'fs/promises';
 import * as path from 'path';
 import { AttachmentType } from 'src/generated/prisma/enums';
 import {
@@ -9,38 +8,54 @@ import {
 } from '../constants/notes.constants';
 import { coded } from '../../common/errors/coded';
 import { ErrorCode } from '../../common/errors/error-code';
+import type { StorageDriver } from '../../storage/storage.types';
 
 const NOTE_FOLDER_NAME = /^[\w-]+$/;
+const ATTACHMENTS_PREFIX = 'attachments';
 
-/** Throws for an id that could point outside the attachments folder. */
-export function noteAttachmentDir(
-  attachmentsDir: string,
-  noteId: string,
-): string {
+/** Throws for an id that could point outside the attachments prefix. */
+export function noteAttachmentPrefix(noteId: string): string {
   if (!NOTE_FOLDER_NAME.test(noteId)) {
     throw coded(
       new BadRequestException('Invalid note id'),
       ErrorCode.NOTE_ID_INVALID,
     );
   }
-  return path.join(attachmentsDir, noteId);
+  return `${ATTACHMENTS_PREFIX}/${noteId}`;
+}
+
+export function noteAttachmentKey(
+  noteId: string,
+  storedFilename: string,
+): string {
+  return `${noteAttachmentPrefix(noteId)}/${storedFilename}`;
 }
 
 /** Never throws; a failure is logged. */
 export async function removeNoteAttachmentDir(
-  attachmentsDir: string,
+  storage: StorageDriver,
   noteId: string,
   logger: Logger,
 ): Promise<void> {
   try {
-    await fs.rm(noteAttachmentDir(attachmentsDir, noteId), {
-      recursive: true,
-      force: true,
-    });
+    await storage.deletePrefix(noteAttachmentPrefix(noteId));
   } catch (error) {
     logger.error(
       `Failed to delete the attachments of note ${noteId}: ${String(error)}`,
     );
+  }
+}
+
+/** Never throws; a failure is logged. */
+export async function deleteStorageObject(
+  storage: StorageDriver,
+  key: string,
+  logger: Logger,
+): Promise<void> {
+  try {
+    await storage.delete(key);
+  } catch (error) {
+    logger.error(`Failed to delete stored object ${key}: ${String(error)}`);
   }
 }
 
@@ -78,37 +93,52 @@ export function attachmentTypeForMime(mimeType: string): AttachmentType {
 const newStoredFilename = (name: string) =>
   `${crypto.randomUUID()}-${Date.now()}${path.extname(name).toLowerCase()}`;
 
-export async function writeAttachmentFile(
-  noteDir: string,
-  originalName: string,
-  data: Buffer,
-): Promise<{ storedFilename: string; filePath: string }> {
-  await fs.mkdir(noteDir, { recursive: true });
-
-  const storedFilename = newStoredFilename(originalName);
-  const filePath = path.join(noteDir, storedFilename);
-
-  await fs.writeFile(filePath, data);
-  return { storedFilename, filePath };
+export interface StoredAttachment {
+  storedFilename: string;
+  key: string;
 }
 
-/** Throws ENOENT when the original file is missing. */
+export async function writeAttachmentFile(
+  storage: StorageDriver,
+  noteId: string,
+  originalName: string,
+  data: Buffer,
+  contentType?: string,
+): Promise<StoredAttachment> {
+  const storedFilename = newStoredFilename(originalName);
+  const key = noteAttachmentKey(noteId, storedFilename);
+  await storage.put(key, data, { contentType });
+  return { storedFilename, key };
+}
+
+/** Throws when the original object is missing. */
 export async function copyAttachmentFile(
-  fromNoteDir: string,
+  storage: StorageDriver,
+  fromNoteId: string,
   storedFilename: string,
-  toNoteDir: string,
-): Promise<{ storedFilename: string; filePath: string }> {
-  await fs.mkdir(toNoteDir, { recursive: true });
-
+  toNoteId: string,
+  contentType?: string,
+): Promise<StoredAttachment> {
   const copiedFilename = newStoredFilename(storedFilename);
-  const filePath = path.join(toNoteDir, copiedFilename);
-
-  await fs.copyFile(
-    path.join(fromNoteDir, storedFilename),
-    filePath,
-    fs.constants.COPYFILE_FICLONE,
+  const key = noteAttachmentKey(toNoteId, copiedFilename);
+  const source = await storage.get(
+    noteAttachmentKey(fromNoteId, storedFilename),
   );
-  return { storedFilename: copiedFilename, filePath };
+  if (!source) {
+    const missing: NodeJS.ErrnoException = new Error(
+      `Attachment object missing: ${storedFilename}`,
+    );
+    missing.code = 'ENOENT';
+    throw missing;
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of source.body) {
+    chunks.push(Buffer.from(chunk as Buffer));
+  }
+  await storage.put(key, Buffer.concat(chunks), {
+    contentType: contentType ?? source.contentType,
+  });
+  return { storedFilename: copiedFilename, key };
 }
 
 export const isFileMissing = (error: unknown) =>

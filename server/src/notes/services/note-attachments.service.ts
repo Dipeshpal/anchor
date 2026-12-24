@@ -17,20 +17,21 @@ import {
 } from '../../sync/sync-emitter.service';
 import { NoteSharePermission } from 'src/generated/prisma/enums';
 import { StorageConfig } from '../../config/configuration';
+import { STORAGE, type StorageDriver } from '../../storage/storage.types';
 import { deleteFileIfExists } from '../../common/utils/file-system.util';
 import {
   assertValidAttachmentFile,
   attachmentTypeForMime,
   copyAttachmentFile,
+  deleteStorageObject,
+  noteAttachmentKey,
+  type StoredAttachment,
   isFileMissing,
-  noteAttachmentDir,
   removeNoteAttachmentDir,
   writeAttachmentFile,
 } from '../utils/attachment-storage.util';
 import { toAttachmentResponse } from '../dto/attachment-response.dto';
 import { CopyAttachmentDto } from '../dto/copy-attachment.dto';
-import * as path from 'path';
-import { createReadStream, existsSync } from 'fs';
 import { coded } from '../../common/errors/coded';
 import { ErrorCode } from '../../common/errors/error-code';
 
@@ -44,11 +45,10 @@ export class NoteAttachmentsService {
     private syncEmitter: SyncEmitterService,
     @Inject(StorageConfig.KEY)
     private storageConfig: ConfigType<typeof StorageConfig>,
+    @Inject(STORAGE)
+    private readonly storage: StorageDriver,
   ) {}
 
-  private attachmentDir(noteId: string): string {
-    return noteAttachmentDir(this.storageConfig.attachmentsDir, noteId);
-  }
 
   private async emitAttachmentChange(
     tx: Prisma.TransactionClient,
@@ -65,8 +65,8 @@ export class NoteAttachmentsService {
     ]);
   }
 
-  private attachmentPath(noteId: string, storedFilename: string): string {
-    return path.join(this.attachmentDir(noteId), storedFilename);
+  private attachmentKey(noteId: string, storedFilename: string): string {
+    return noteAttachmentKey(noteId, storedFilename);
   }
 
   async upload(userId: string, noteId: string, file: Express.Multer.File) {
@@ -81,12 +81,14 @@ export class NoteAttachmentsService {
 
     const attachmentType = attachmentTypeForMime(file.mimetype);
 
-    let stored: { storedFilename: string; filePath: string } | null = null;
+    let stored: StoredAttachment | null = null;
     try {
       stored = await writeAttachmentFile(
-        this.attachmentDir(noteId),
+        this.storage,
+        noteId,
         file.originalname,
         file.buffer,
+        file.mimetype,
       );
       const { storedFilename } = stored;
 
@@ -118,7 +120,7 @@ export class NoteAttachmentsService {
       return toAttachmentResponse(attachment);
     } catch {
       if (stored) {
-        await deleteFileIfExists(stored.filePath, this.logger);
+        await deleteStorageObject(this.storage, stored.key, this.logger);
       }
       throw coded(
         new BadRequestException('Failed to upload attachment'),
@@ -160,12 +162,14 @@ export class NoteAttachmentsService {
       throw attachmentNotFound();
     }
 
-    let stored: { storedFilename: string; filePath: string };
+    let stored: StoredAttachment;
     try {
       stored = await copyAttachmentFile(
-        this.attachmentDir(source.noteId),
+        this.storage,
+        source.noteId,
         source.storedFilename,
-        this.attachmentDir(noteId),
+        noteId,
+        source.mimeType,
       );
     } catch (error) {
       if (isFileMissing(error)) throw attachmentNotFound();
@@ -196,7 +200,7 @@ export class NoteAttachmentsService {
 
       return toAttachmentResponse(attachment);
     } catch (error) {
-      await deleteFileIfExists(stored.filePath, this.logger);
+      await deleteStorageObject(this.storage, stored.key, this.logger);
       throw error;
     }
   }
@@ -214,9 +218,11 @@ export class NoteAttachmentsService {
       for (const attachment of attachments) {
         try {
           const { storedFilename } = await copyAttachmentFile(
-            this.attachmentDir(attachment.noteId),
+            this.storage,
+            attachment.noteId,
             attachment.storedFilename,
-            this.attachmentDir(toNoteId),
+            toNoteId,
+            attachment.mimeType,
           );
           copies.push({
             ...copiedFields(attachment),
@@ -242,8 +248,9 @@ export class NoteAttachmentsService {
     copies: CopiedAttachment[],
   ): Promise<void> {
     for (const { storedFilename } of copies) {
-      await deleteFileIfExists(
-        this.attachmentPath(noteId, storedFilename),
+      await deleteStorageObject(
+        this.storage,
+        this.attachmentKey(noteId, storedFilename),
         this.logger,
       );
     }
@@ -286,16 +293,17 @@ export class NoteAttachmentsService {
       );
     }
 
-    const filePath = this.attachmentPath(noteId, attachment.storedFilename);
-    if (!existsSync(filePath)) {
+    const object = await this.storage.get(
+      this.attachmentKey(noteId, attachment.storedFilename),
+    );
+    if (!object) {
       throw coded(
         new NotFoundException('Attachment file not found'),
         ErrorCode.ATTACHMENT_NOT_FOUND,
       );
     }
 
-    const stream = createReadStream(filePath);
-    return { stream, attachment };
+    return { stream: object.body, attachment };
   }
 
   async remove(userId: string, noteId: string, attachmentId: string) {
@@ -337,8 +345,11 @@ export class NoteAttachmentsService {
       await this.emitAttachmentChange(tx, noteId);
     });
 
-    const filePath = this.attachmentPath(noteId, attachment.storedFilename);
-    await deleteFileIfExists(filePath, this.logger);
+    await deleteStorageObject(
+      this.storage,
+      this.attachmentKey(noteId, attachment.storedFilename),
+      this.logger,
+    );
 
     return { success: true };
   }
@@ -388,11 +399,7 @@ export class NoteAttachmentsService {
   }
 
   deleteAllForNote(noteId: string): Promise<void> {
-    return removeNoteAttachmentDir(
-      this.storageConfig.attachmentsDir,
-      noteId,
-      this.logger,
-    );
+    return removeNoteAttachmentDir(this.storage, noteId, this.logger);
   }
 }
 

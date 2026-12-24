@@ -6,8 +6,9 @@ attachments on a local volume. Vercel runs one build and stateless functions
 with a read-only filesystem, so several things have to move.
 
 Status of this branch: the serverless entry, the storage abstraction and its R2
-driver are in place. The services that touch files are not switched over yet,
-and nothing has been deployed.
+driver are in place, and the attachment, import, export and user-deletion paths
+now go through the driver instead of the disk. Profile images and the large
+upload path are still on the old code, and nothing has been deployed.
 
 ## What blocks a plain deployment
 
@@ -86,11 +87,10 @@ which does not serve an EU-jurisdiction bucket.
 
 ## Remaining work, in order
 
-1. **Switch the file paths to the driver.** Replace direct `fs` use in
-   `notes/utils/attachment-storage.util.ts`, `notes/services/note-attachments.service.ts`,
-   `auth/auth.service.ts` (profile images), `import-export/import.service.ts`,
-   `import-export/export.service.ts` and `users/user-deletion.service.ts`.
-   Keys: `attachments/<noteId>/<storedFilename>` and `profiles/<filename>`.
+1. ~~Switch the file paths to the driver.~~ Done for attachments, import,
+   export and user deletion. Keys are `attachments/<noteId>/<storedFilename>`
+   and `profiles/<filename>`. Still on the disk: `auth/auth.service.ts`
+   (profile images, below).
 2. **Profile images on R2.** `/uploads/profiles/*` is served by
    `useStaticAssets`, which does not exist on R2. Either redirect those paths to
    a short-lived presigned URL or store a public base URL in the user record.

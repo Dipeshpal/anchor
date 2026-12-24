@@ -4,6 +4,7 @@ import * as path from 'path';
 import { deleteFileIfExists } from '../common/utils/file-system.util';
 import { StorageConfig } from '../config/configuration';
 import { removeNoteAttachmentDir } from '../notes/utils/attachment-storage.util';
+import { STORAGE, type StorageDriver } from '../storage/storage.types';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   noteEmissions,
@@ -23,6 +24,8 @@ export class UserDeletionService {
     private readonly syncEvents: SyncEventsService,
     @Inject(StorageConfig.KEY)
     private readonly storageConfig: ConfigType<typeof StorageConfig>,
+    @Inject(STORAGE)
+    private readonly storage: StorageDriver,
   ) {}
 
   // The database cascade removes the user's own rows.
@@ -105,11 +108,7 @@ export class UserDeletionService {
     profileImage: string | null,
   ): Promise<void> {
     for (const noteId of noteIds) {
-      await removeNoteAttachmentDir(
-        this.storageConfig.attachmentsDir,
-        noteId,
-        this.logger,
-      );
+      await removeNoteAttachmentDir(this.storage, noteId, this.logger);
     }
     if (profileImage) {
       await deleteFileIfExists(
