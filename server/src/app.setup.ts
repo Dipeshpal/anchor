@@ -1,5 +1,6 @@
 import type { ConfigType } from '@nestjs/config';
 import type { Response } from 'express';
+import { Logger } from '@nestjs/common';
 import helmet from 'helmet';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import * as fs from 'fs';
@@ -33,18 +34,27 @@ export function setupApp(app: NestExpressApplication): void {
   // filesystem is read-only apart from /tmp, so objects live in the storage
   // driver instead and are reached through presigned URLs.
   if (storageKindFromEnv() === 'local') {
+    // A read-only filesystem is not a reason to refuse to start: objects are
+    // served from the driver, and the upload paths report their own errors.
+    const logger = new Logger('Setup');
     for (const dir of [storageConfig.profilesDir, storageConfig.attachmentsDir]) {
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
+      try {
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true });
+        }
+      } catch (error) {
+        logger.warn(`Could not create ${dir}: ${String(error)}`);
       }
     }
 
     // Serve profile images only
-    app.useStaticAssets(storageConfig.profilesDir, {
-      prefix: PUBLIC_PROFILES_PREFIX,
-      setHeaders: (res: Response) =>
-        res.setHeader('Cache-Control', PROFILE_IMAGE_CACHE_CONTROL),
-    });
+    if (fs.existsSync(storageConfig.profilesDir)) {
+      app.useStaticAssets(storageConfig.profilesDir, {
+        prefix: PUBLIC_PROFILES_PREFIX,
+        setHeaders: (res: Response) =>
+          res.setHeader('Cache-Control', PROFILE_IMAGE_CACHE_CONTROL),
+      });
+    }
   }
 
   app.useGlobalPipes(new AppValidationPipe());
