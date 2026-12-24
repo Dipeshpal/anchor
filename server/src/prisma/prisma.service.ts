@@ -15,8 +15,14 @@ export class PrismaService extends PrismaClient {
     @Inject(DatabaseConfig.KEY)
     databaseConfig: ConfigType<typeof DatabaseConfig>,
   ) {
+    // Supabase's session pooler caps the whole project at 15 clients, and every
+    // serverless instance that opens a pool of its own counts against it. Keep
+    // each instance small and let idle sockets go quickly.
     const adapter = new PrismaPg({
       connectionString: databaseConfig.url,
+      max: Number(process.env.DATABASE_POOL_MAX ?? 3),
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 15_000,
     });
     super({
       adapter,
