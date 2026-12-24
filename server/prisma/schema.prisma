@@ -6,27 +6,34 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  // Anchor keeps its tables out of public so it can share a database with
+  // other projects; every model and enum below is pinned to this schema.
+  schemas  = ["anchor"]
 }
 
 enum NoteState {
   active
   trashed
   deleted
+  @@schema("anchor")
 }
 
 enum UserStatus {
   active
   pending
+  @@schema("anchor")
 }
 
 enum NoteSharePermission {
   viewer
   editor
+  @@schema("anchor")
 }
 
 enum AttachmentType {
   image
   audio
+  @@schema("anchor")
 }
 
 enum SyncEntityType {
@@ -35,6 +42,7 @@ enum SyncEntityType {
   pin
   attachments
   reminder
+  @@schema("anchor")
 }
 
 enum ReminderRecurrence {
@@ -43,27 +51,32 @@ enum ReminderRecurrence {
   weekly
   monthly
   yearly
+  @@schema("anchor")
 }
 
 enum SyncOp {
   upsert
   remove
+  @@schema("anchor")
 }
 
 enum ChallengeKind {
   login_2fa
   enroll
+  @@schema("anchor")
 }
 
 enum TokenAccess {
   readOnly
   readWrite
+  @@schema("anchor")
 }
 
 enum RevisionCause {
   edit
   conflict
   restore
+  @@schema("anchor")
 }
 
 model User {
@@ -106,6 +119,7 @@ model User {
   totpLastUsedAt          DateTime?
   twoFactorFailedAttempts Int       @default(0)
   twoFactorLockedUntil    DateTime?
+  @@schema("anchor")
 }
 
 model RecoveryCode {
@@ -118,6 +132,7 @@ model RecoveryCode {
 
   @@unique([userId, codeHash])
   @@index([userId])
+  @@schema("anchor")
 }
 
 model LoginChallenge {
@@ -134,6 +149,7 @@ model LoginChallenge {
 
   @@index([expiresAt])
   @@index([userId])
+  @@schema("anchor")
 }
 
 // An app that registered itself to ask people for access (RFC 7591).
@@ -150,6 +166,7 @@ model OAuthClient {
   codes        OAuthCode[]
 
   @@index([authorizedAt, createdAt])
+  @@schema("anchor")
 }
 
 // One-time code that an app trades for its tokens.
@@ -168,6 +185,7 @@ model OAuthCode {
 
   @@index([expiresAt])
   @@index([userId])
+  @@schema("anchor")
 }
 
 // One person's permission for one app, with the app's current tokens.
@@ -191,6 +209,7 @@ model OAuthGrant {
 
   @@index([userId])
   @@index([refreshExpiresAt])
+  @@schema("anchor")
 }
 
 model Settings {
@@ -199,6 +218,7 @@ model Settings {
   value     String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@schema("anchor")
 }
 
 model Note {
@@ -223,6 +243,7 @@ model Note {
 
   @@index([userId])
   @@index([state, stateChangedAt])
+  @@schema("anchor")
 }
 
 // A reminder belongs to the person, not the note: sharees each get their own.
@@ -239,6 +260,7 @@ model NoteReminder {
 
   @@id([userId, noteId])
   @@index([noteId])
+  @@schema("anchor")
 }
 
 model NotePin {
@@ -250,6 +272,7 @@ model NotePin {
 
   @@id([userId, noteId])
   @@index([noteId])
+  @@schema("anchor")
 }
 
 model NoteArchive {
@@ -261,6 +284,7 @@ model NoteArchive {
 
   @@id([userId, noteId])
   @@index([noteId])
+  @@schema("anchor")
 }
 
 model Tag {
@@ -276,6 +300,7 @@ model Tag {
   notes     Note[]
 
   // (userId, name) uniqueness is enforced for active tags via a partial index in migration
+  @@schema("anchor")
 }
 
 model NoteShare {
@@ -294,6 +319,7 @@ model NoteShare {
   @@unique([noteId, sharedWithUserId])
   @@index([noteId])
   @@index([sharedWithUserId])
+  @@schema("anchor")
 }
 
 model RefreshToken {
@@ -312,6 +338,7 @@ model RefreshToken {
   @@index([userId])
   @@index([token])
   @@index([sessionId])
+  @@schema("anchor")
 }
 
 model SyncState {
@@ -321,6 +348,7 @@ model SyncState {
   user             User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // lastSeq is only advanced by next_sync_seq(uid, n).
+  @@schema("anchor")
 }
 
 model ChangeLog {
@@ -337,6 +365,7 @@ model ChangeLog {
   @@id([recipientUserId, entityType, entityId])
   @@unique([recipientUserId, seq])
   @@index([op, updatedAt])
+  @@schema("anchor")
 }
 
 model NoteRevision {
@@ -353,6 +382,7 @@ model NoteRevision {
 
   @@index([noteId, createdAt(sort: Desc)])
   @@index([createdAt])
+  @@schema("anchor")
 }
 
 model NoteAttachment {
@@ -372,4 +402,5 @@ model NoteAttachment {
 
   @@index([noteId])
   @@index([uploadedByUserId])
+  @@schema("anchor")
 }
