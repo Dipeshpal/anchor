@@ -17,6 +17,7 @@ import { SettingsModule } from './settings/settings.module';
 import { UsersModule } from './users/users.module';
 import { ImportExportModule } from './import-export/import-export.module';
 import { McpModule } from './mcp/mcp.module';
+import { StorageModule } from './storage/storage.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { McpModule } from './mcp/mcp.module';
       load: configurations,
     }),
     PrismaModule,
+    StorageModule,
     AuthModule,
     NotesModule,
     TagsModule,
