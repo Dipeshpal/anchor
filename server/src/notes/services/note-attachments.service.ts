@@ -21,10 +21,13 @@ import { STORAGE, type StorageDriver } from '../../storage/storage.types';
 import { deleteFileIfExists } from '../../common/utils/file-system.util';
 import {
   assertValidAttachmentFile,
+  assertValidAttachmentRequest,
+  newStoredFilename,
   attachmentTypeForMime,
   copyAttachmentFile,
   deleteStorageObject,
   noteAttachmentKey,
+  noteAttachmentPrefix,
   type StoredAttachment,
   isFileMissing,
   removeNoteAttachmentDir,
@@ -32,6 +35,8 @@ import {
 } from '../utils/attachment-storage.util';
 import { toAttachmentResponse } from '../dto/attachment-response.dto';
 import { CopyAttachmentDto } from '../dto/copy-attachment.dto';
+import { PresignAttachmentDto } from '../dto/presign-attachment.dto';
+import { ConfirmAttachmentDto } from '../dto/confirm-attachment.dto';
 import { coded } from '../../common/errors/coded';
 import { ErrorCode } from '../../common/errors/error-code';
 
@@ -79,8 +84,6 @@ export class NoteAttachmentsService {
 
     assertValidAttachmentFile(file);
 
-    const attachmentType = attachmentTypeForMime(file.mimetype);
-
     let stored: StoredAttachment | null = null;
     try {
       stored = await writeAttachmentFile(
@@ -90,34 +93,13 @@ export class NoteAttachmentsService {
         file.buffer,
         file.mimetype,
       );
-      const { storedFilename } = stored;
 
-      const attachment = await this.prisma.$transaction(async (tx) => {
-        // Shift all existing attachments down to make room at position 0
-        await tx.noteAttachment.updateMany({
-          where: { noteId },
-          data: { position: { increment: 1 } },
-        });
-
-        const created = await tx.noteAttachment.create({
-          data: {
-            noteId,
-            uploadedByUserId: userId,
-            type: attachmentType,
-            originalFilename: file.originalname,
-            storedFilename,
-            mimeType: file.mimetype,
-            fileSize: file.size,
-            position: 0,
-          },
-        });
-
-        await this.emitAttachmentChange(tx, noteId);
-
-        return created;
+      return await this.createAttachmentRow(userId, noteId, {
+        storedFilename: stored.storedFilename,
+        originalFilename: file.originalname,
+        mimeType: file.mimetype,
+        size: file.size,
       });
-
-      return toAttachmentResponse(attachment);
     } catch {
       if (stored) {
         await deleteStorageObject(this.storage, stored.key, this.logger);
@@ -127,6 +109,133 @@ export class NoteAttachmentsService {
         ErrorCode.ATTACHMENT_UPLOAD_FAILED,
       );
     }
+  }
+
+  /**
+   * The row for a file that is already in storage, at position 0.
+   * Shared by the multipart upload and the direct-to-bucket upload.
+   */
+  private async createAttachmentRow(
+    userId: string,
+    noteId: string,
+    file: {
+      storedFilename: string;
+      originalFilename: string;
+      mimeType: string;
+      size: number;
+    },
+  ) {
+    const attachment = await this.prisma.$transaction(async (tx) => {
+      // Shift all existing attachments down to make room at position 0
+      await tx.noteAttachment.updateMany({
+        where: { noteId },
+        data: { position: { increment: 1 } },
+      });
+
+      const created = await tx.noteAttachment.create({
+        data: {
+          noteId,
+          uploadedByUserId: userId,
+          type: attachmentTypeForMime(file.mimeType),
+          originalFilename: file.originalFilename,
+          storedFilename: file.storedFilename,
+          mimeType: file.mimeType,
+          fileSize: file.size,
+          position: 0,
+        },
+      });
+
+      await this.emitAttachmentChange(tx, noteId);
+
+      return created;
+    });
+
+    return toAttachmentResponse(attachment);
+  }
+
+  /**
+   * Hands the browser a presigned PUT for a file too big to pass through the
+   * API, which is every file over the host's request-body limit.
+   */
+  async presignUpload(
+    userId: string,
+    noteId: string,
+    dto: PresignAttachmentDto,
+  ) {
+    await this.noteAccessService.ensureNoteAccess(
+      userId,
+      noteId,
+      NoteSharePermission.editor,
+    );
+    await this.noteAccessService.ensureNoteIsActive(noteId);
+
+    assertValidAttachmentRequest(dto.mimeType, dto.size);
+
+    const storedFilename = newStoredFilename(dto.filename);
+    const key = noteAttachmentKey(noteId, storedFilename);
+    const upload = await this.storage.presignUpload(key, {
+      contentType: dto.mimeType,
+    });
+    if (!upload) {
+      throw coded(
+        new BadRequestException(
+          'This server does not accept direct uploads; send the file to the upload endpoint instead',
+        ),
+        ErrorCode.ATTACHMENT_UPLOAD_FAILED,
+      );
+    }
+
+    return {
+      key,
+      url: upload.url,
+      method: upload.method,
+      headers: upload.headers,
+      expiresIn: upload.expiresIn,
+    };
+  }
+
+  /** Records an attachment whose file the browser already put in storage. */
+  async confirmUpload(
+    userId: string,
+    noteId: string,
+    dto: ConfirmAttachmentDto,
+  ) {
+    await this.noteAccessService.ensureNoteAccess(
+      userId,
+      noteId,
+      NoteSharePermission.editor,
+    );
+    await this.noteAccessService.ensureNoteIsActive(noteId);
+
+    assertValidAttachmentRequest(dto.mimeType, dto.size);
+
+    const prefix = `${noteAttachmentPrefix(noteId)}/`;
+    if (!dto.key.startsWith(prefix)) {
+      throw coded(
+        new BadRequestException('Invalid attachment key'),
+        ErrorCode.ATTACHMENT_NOT_FOUND,
+      );
+    }
+    const storedFilename = dto.key.slice(prefix.length);
+    if (!/^[\w.-]+$/.test(storedFilename)) {
+      throw coded(
+        new BadRequestException('Invalid attachment key'),
+        ErrorCode.ATTACHMENT_NOT_FOUND,
+      );
+    }
+    if (!(await this.storage.exists(dto.key))) {
+      throw coded(
+        new BadRequestException('The file was not uploaded'),
+        ErrorCode.ATTACHMENT_NOT_FOUND,
+      );
+    }
+
+    return this.createAttachmentRow(userId, noteId, {
+      storedFilename,
+      originalFilename: dto.filename,
+      mimeType: dto.mimeType,
+      size: dto.size,
+    });
   }
 
   /** Copies an attachment of any note the user can open into a note they can edit. */

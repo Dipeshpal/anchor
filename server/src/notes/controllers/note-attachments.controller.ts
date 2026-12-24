@@ -20,6 +20,8 @@ import type { Response } from 'express';
 import { memoryStorage } from 'multer';
 import { NoteAttachmentsService } from '../services/note-attachments.service';
 import { CopyAttachmentDto } from '../dto/copy-attachment.dto';
+import { PresignAttachmentDto } from '../dto/presign-attachment.dto';
+import { ConfirmAttachmentDto } from '../dto/confirm-attachment.dto';
 import { ReorderAttachmentsDto } from '../dto/reorder-attachments.dto';
 import { ATTACHMENT_MAX_FILE_SIZE } from '../constants/notes.constants';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -45,6 +47,30 @@ export class NoteAttachmentsController {
     @UploadedFile() file: Express.Multer.File,
   ) {
     return this.noteAttachmentsService.upload(userId, noteId, file);
+  }
+
+  /**
+   * Large files bypass the request body: the browser asks for a presigned PUT,
+   * sends the file straight to the bucket, then calls confirm.
+   */
+  @Post('presign')
+  @HttpCode(HttpStatus.OK)
+  presign(
+    @CurrentUser('id') userId: string,
+    @Param('noteId') noteId: string,
+    @Body() dto: PresignAttachmentDto,
+  ) {
+    return this.noteAttachmentsService.presignUpload(userId, noteId, dto);
+  }
+
+  @Post('confirm')
+  @HttpCode(HttpStatus.CREATED)
+  confirm(
+    @CurrentUser('id') userId: string,
+    @Param('noteId') noteId: string,
+    @Body() dto: ConfirmAttachmentDto,
+  ) {
+    return this.noteAttachmentsService.confirmUpload(userId, noteId, dto);
   }
 
   @Post('copy')

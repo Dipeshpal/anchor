@@ -96,11 +96,12 @@ which does not serve an EU-jurisdiction bucket.
    `/uploads/profiles/:file` from the driver, so the stored path and the
    markup that uses it are unchanged. A container still answers these from
    the static middleware first.
-3. **Large uploads.** Add `POST /api/notes/:noteId/attachments/presign` (returns
-   the presigned PUT plus the storage key) and a confirm endpoint that records
-   the `NoteAttachment` row from the key, the size and the mime type. In the web
-   client, use that path when a file is bigger than 4 MB and keep the current
-   multipart upload below it. Same idea for imports (a zip) and exports.
+3. **Large uploads.** The server side is done:
+   `POST /api/notes/:noteId/attachments/presign` returns a presigned PUT and the
+   storage key, and `POST /api/notes/:noteId/attachments/confirm` records the
+   row once the object exists. Still to do: the web client switch, so a file
+   over 4 MB takes that path and smaller ones keep the multipart upload. Same
+   idea for imports (a zip) later.
 4. **Cron.** Add one route per job and a `crons` block in `vercel.json`, or move
    the three jobs into `pg_cron` on Supabase. Vercel Cron on the free plan runs
    at most once a day, which matches the current schedules.

@@ -84,13 +84,39 @@ export function assertValidAttachmentFile(file?: Express.Multer.File): void {
   }
 }
 
+/**
+ * The same checks as assertValidAttachmentFile, for a file that is going
+ * straight to the bucket and never passes through the API as a multipart body.
+ */
+export function assertValidAttachmentRequest(
+  mimeType: string,
+  size: number,
+): void {
+  if (!ATTACHMENT_ALLOWED_MIME_TYPES.has(mimeType)) {
+    throw coded(
+      new BadRequestException(`File type ${mimeType} is not allowed`),
+      ErrorCode.FILE_TYPE_NOT_ALLOWED,
+      { type: mimeType },
+    );
+  }
+  if (size > ATTACHMENT_MAX_FILE_SIZE) {
+    throw coded(
+      new BadRequestException(
+        `File size exceeds ${ATTACHMENT_MAX_FILE_SIZE / 1024 / 1024}MB limit`,
+      ),
+      ErrorCode.FILE_TOO_LARGE,
+      { limitMb: ATTACHMENT_MAX_FILE_SIZE / 1024 / 1024 },
+    );
+  }
+}
+
 export function attachmentTypeForMime(mimeType: string): AttachmentType {
   return mimeType.startsWith('image/')
     ? AttachmentType.image
     : AttachmentType.audio;
 }
 
-const newStoredFilename = (name: string) =>
+export const newStoredFilename = (name: string) =>
   `${crypto.randomUUID()}-${Date.now()}${path.extname(name).toLowerCase()}`;
 
 export interface StoredAttachment {
