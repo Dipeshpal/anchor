@@ -20,7 +20,9 @@ export class PrismaService extends PrismaClient {
     // each instance small and let idle sockets go quickly.
     const adapter = new PrismaPg({
       connectionString: databaseConfig.url,
-      max: Number(process.env.DATABASE_POOL_MAX ?? 3),
+      // One connection per instance by default: the session pooler allows 15
+      // for the whole project, and every warm function instance counts.
+      max: Number(process.env.DATABASE_POOL_MAX ?? 1),
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 15_000,
     });
