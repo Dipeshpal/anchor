@@ -5,8 +5,8 @@ import {
   ExpressAdapter,
   type NestExpressApplication,
 } from '@nestjs/platform-express';
-import { AppModule } from '../src/app.module';
-import { setupApp } from '../src/app.setup';
+import { AppModule } from '../src/app.module.js';
+import { setupApp } from '../src/app.setup.js';
 
 /**
  * Vercel entry point.
