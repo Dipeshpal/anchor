@@ -272,11 +272,56 @@ export async function getRecentContacts(): Promise<UserSearchResult[]> {
   return api.get("api/users/recent-contacts").json<UserSearchResult[]>();
 }
 
+/**
+ * Anything bigger than this goes straight to the bucket: a serverless host
+ * rejects a request body over 4.5 MB before the app ever sees it.
+ */
+const DIRECT_UPLOAD_THRESHOLD = 4 * 1024 * 1024;
+
+interface PresignedUpload {
+  key: string;
+  url: string;
+  method: "PUT";
+  headers: Record<string, string>;
+  expiresIn: number;
+}
+
+async function uploadAttachmentDirect(
+  noteId: string,
+  file: File,
+  options: { onProgress?: (done: number) => void; signal?: AbortSignal },
+): Promise<NoteAttachment> {
+  const mimeType = file.type || "application/octet-stream";
+  const presigned = await api
+    .post(`api/notes/${noteId}/attachments/presign`, {
+      json: { filename: file.name, mimeType, size: file.size },
+    })
+    .json<PresignedUpload>();
+
+  const put = await fetch(presigned.url, {
+    method: presigned.method,
+    headers: { ...presigned.headers, "content-type": mimeType },
+    body: file,
+    signal: options.signal,
+  });
+  if (!put.ok) throw new Error(`Upload failed (${put.status})`);
+  options.onProgress?.(1);
+
+  return api
+    .post(`api/notes/${noteId}/attachments/confirm`, {
+      json: { key: presigned.key, filename: file.name, mimeType, size: file.size },
+    })
+    .json<NoteAttachment>();
+}
+
 export async function uploadAttachment(
   noteId: string,
   file: File,
   options: { onProgress?: (done: number) => void; signal?: AbortSignal } = {},
 ): Promise<NoteAttachment> {
+  if (file.size > DIRECT_UPLOAD_THRESHOLD) {
+    return uploadAttachmentDirect(noteId, file, options);
+  }
   const formData = new FormData();
   formData.append("file", file);
   return uploadWithProgress<NoteAttachment>(

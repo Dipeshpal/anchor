@@ -99,9 +99,8 @@ which does not serve an EU-jurisdiction bucket.
 3. **Large uploads.** The server side is done:
    `POST /api/notes/:noteId/attachments/presign` returns a presigned PUT and the
    storage key, and `POST /api/notes/:noteId/attachments/confirm` records the
-   row once the object exists. Still to do: the web client switch, so a file
-   over 4 MB takes that path and smaller ones keep the multipart upload. Same
-   idea for imports (a zip) later.
+   row once the object exists. The web client switches to it above 4 MB and
+   keeps the multipart upload below. Still to do: the same for imports (a zip).
 4. ~~Cron.~~ Done: `TasksController` exposes the three jobs at
    `/api/tasks/cleanup/{tokens,trash,sync}`, guarded by
    `Authorization: Bearer $CRON_SECRET` (fail closed when the variable is
