@@ -6,10 +6,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": [
-        "dist/**",
-        "src/generated/prisma/**"
-      ]
+      "includeFiles": "dist/**"
     }
   },
   "crons": [
