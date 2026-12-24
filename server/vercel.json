@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm prisma generate && mkdir -p public",
+  "buildCommand": "pnpm prisma generate && mkdir -p public && printf 'anchor api\\n' > public/index.html",
   "functions": {
     "api/index.ts": {
       "maxDuration": 60,
