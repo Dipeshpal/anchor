@@ -5,6 +5,7 @@ allowBuilds:
   prisma: true
   '@prisma/engines': true
   bcrypt: true
+  esbuild: true
   '@nestjs/core': false
   cpu-features: false
   protobufjs: false
