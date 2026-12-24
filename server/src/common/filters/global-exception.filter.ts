@@ -53,9 +53,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     if (status >= 500) {
       const method = httpAdapter.getRequestMethod(request) as string;
+      const detail =
+        exception instanceof Error
+          ? `${exception.name}: ${exception.message}`
+          : String(exception);
       this.logger.error(
-        `${method} ${path} -> ${status}`,
-        exception instanceof Error ? exception.stack : String(exception),
+        `${method} ${path} -> ${status}: ${detail}`,
+        exception instanceof Error ? exception.stack : undefined,
       );
     }
 
