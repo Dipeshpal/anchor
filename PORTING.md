@@ -125,3 +125,25 @@ which does not serve an EU-jurisdiction bucket.
 - The branch is a fork, so upstream releases have to be merged in; the port
   touches `app.setup.ts`, `app.module.ts` and later the six file-touching
   services, which are the files most likely to conflict.
+
+## Serverless notes learned in production
+
+- **Database connections are the binding constraint.** Supabase's session
+  pooler allows 15 clients for the whole project, and every warm function
+  instance that opens a pool counts against it. `PrismaService` therefore holds
+  one connection per instance (`DATABASE_POOL_MAX` overrides), closes idle
+  sockets after 10s and gives up connecting after 15s. With more than ~15
+  simultaneous instances the app will still see
+  `XX000 (EMAXCONNSESSION) max clients reached in session mode`. The fix for
+  real load is Supabase's **transaction pooler on port 6543** (client limit in
+  the hundreds) with the role's password rotated and `DATABASE_URL` replaced;
+  that needs the password owner's agreement, so it is deliberately not done
+  here. Single-user traffic is fine on the session pooler.
+- **SSE cannot stream from a function.** `/api/sync/events` answers 404 when
+  `VERCEL` is set; the client already reads 404 as "this host never pushes" and
+  falls back to its five-minute poll. The in-process poke fan-out also assumes
+  a single instance, so live push would be wrong even if the stream survived.
+- **Validation metadata must be local.** `whitelist: true` plus DTOs built with
+  `@nestjs/mapped-types` (`PartialType`/`OmitType`) silently drops every field
+  in the bundled build, so a PATCH answers 200 and writes nothing. Update DTOs
+  declare their fields and decorators directly.

@@ -1,6 +1,8 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -32,6 +34,9 @@ import {
   reminderEmission,
 } from '../../sync/sync-emitter.service';
 import { NoteRevisionsService } from '../../sync/note-revisions.service';
+import { STORAGE } from '../../storage/storage.types';
+import type { StorageDriver } from '../../storage/storage.types';
+import { removeNoteAttachmentDir } from '../utils/attachment-storage.util';
 import {
   ERROR_MESSAGES,
   NOTE_INCLUDE_TAGS,
@@ -59,7 +64,13 @@ export class NotesService {
     private noteSharesService: NoteSharesService,
     private syncEmitter: SyncEmitterService,
     private noteRevisions: NoteRevisionsService,
+    // Optional so unit tests can build the service without a storage driver;
+    // the module always injects one.
+    @Inject(STORAGE)
+    private readonly storage?: StorageDriver,
   ) {}
+
+  private readonly logger = new Logger(NotesService.name);
 
   async create(userId: string, createNoteDto: CreateNoteDto) {
     const { tagIds, isPinned, isArchived, reminder, ...noteData } =
@@ -571,6 +582,16 @@ export class NotesService {
       });
       await this.syncEmitter.removeNote(tx, recipients, id);
       return updated;
+    });
+
+    // The tombstone above is what tells other devices the note is gone; the
+    // rows and the stored bytes go now, so a permanent delete actually frees
+    // storage instead of waiting for a purge that does not exist.
+    if (this.storage)
+      await removeNoteAttachmentDir(this.storage, id, this.logger);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.noteAttachment.deleteMany({ where: { noteId: id } });
+      await tx.note.delete({ where: { id } });
     });
 
     return transformNote(note, userId);
