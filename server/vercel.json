@@ -9,5 +9,10 @@
       "includeFiles": "src/generated/prisma/**"
     }
   },
+  "crons": [
+    { "path": "/api/tasks/cleanup/tokens", "schedule": "0 2 * * *" },
+    { "path": "/api/tasks/cleanup/trash", "schedule": "0 3 * * *" },
+    { "path": "/api/tasks/cleanup/sync", "schedule": "0 4 * * *" }
+  ],
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }

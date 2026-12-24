@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
+import { TasksController } from './tasks.controller';
 import { TasksService } from './tasks.service';
 import { NotesModule } from '../notes/notes.module';
 import { TagsModule } from 'src/tags/tags.module';
@@ -16,6 +17,7 @@ import { OAuthModule } from '../auth/oauth/oauth.module';
     SyncModule,
     OAuthModule,
   ],
+  controllers: [TasksController],
   providers: [TasksService],
 })
 export class TasksModule {}

@@ -102,9 +102,13 @@ which does not serve an EU-jurisdiction bucket.
    row once the object exists. Still to do: the web client switch, so a file
    over 4 MB takes that path and smaller ones keep the multipart upload. Same
    idea for imports (a zip) later.
-4. **Cron.** Add one route per job and a `crons` block in `vercel.json`, or move
-   the three jobs into `pg_cron` on Supabase. Vercel Cron on the free plan runs
-   at most once a day, which matches the current schedules.
+4. ~~Cron.~~ Done: `TasksController` exposes the three jobs at
+   `/api/tasks/cleanup/{tokens,trash,sync}`, guarded by
+   `Authorization: Bearer $CRON_SECRET` (fail closed when the variable is
+   unset), and `vercel.json` has a `crons` block for 02:00, 03:00 and 04:00.
+   The in-process crons stay for the container; both paths call the same
+   service methods. Note Vercel Cron on the free plan runs at most once a day,
+   which is what these schedules are.
 5. **Trim the request body limits** for the serverless deployment: keep the
    4.5 MB cap on the multipart route and send bigger files through presigning.
 6. **Check the function bundle size.** `@vercel/node` bundles `api/index.ts`;
