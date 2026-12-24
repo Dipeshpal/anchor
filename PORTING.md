@@ -7,8 +7,8 @@ with a read-only filesystem, so several things have to move.
 
 Status of this branch: the serverless entry, the storage abstraction and its R2
 driver are in place, and the attachment, import, export and user-deletion paths
-now go through the driver instead of the disk. Profile images and the large
-upload path are still on the old code, and nothing has been deployed.
+now go through the driver instead of the disk, profile images included. The
+large upload path is still on the old code, and nothing has been deployed.
 
 ## What blocks a plain deployment
 
@@ -91,9 +91,11 @@ which does not serve an EU-jurisdiction bucket.
    export and user deletion. Keys are `attachments/<noteId>/<storedFilename>`
    and `profiles/<filename>`. Still on the disk: `auth/auth.service.ts`
    (profile images, below).
-2. **Profile images on R2.** `/uploads/profiles/*` is served by
-   `useStaticAssets`, which does not exist on R2. Either redirect those paths to
-   a short-lived presigned URL or store a public base URL in the user record.
+2. ~~Profile images on R2.~~ Done: profile images are written and deleted
+   through the driver, and `ProfileImageController` serves
+   `/uploads/profiles/:file` from the driver, so the stored path and the
+   markup that uses it are unchanged. A container still answers these from
+   the static middleware first.
 3. **Large uploads.** Add `POST /api/notes/:noteId/attachments/presign` (returns
    the presigned PUT plus the storage key) and a confirm endpoint that records
    the `NoteAttachment` row from the key, the size and the mime type. In the web

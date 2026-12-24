@@ -4,6 +4,7 @@ import { StorageConfig } from '../config/configuration';
 import { LocalStorageDriver } from './local-storage.driver';
 import { R2StorageDriver } from './r2-storage.driver';
 import { missingR2Keys, readR2Options, storageKindFromEnv } from './storage.config';
+import { ProfileImageController } from './profile-image.controller';
 import { STORAGE, type StorageDriver } from './storage.types';
 
 /**
@@ -34,6 +35,7 @@ const storageProvider: Provider = {
 
 @Global()
 @Module({
+  controllers: [ProfileImageController],
   providers: [storageProvider],
   exports: [STORAGE],
 })

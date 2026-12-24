@@ -20,12 +20,12 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UserDeletionService } from '../users/user-deletion.service';
 import { TokenAccess, UserStatus } from '../generated/prisma/enums';
 import * as bcrypt from 'bcrypt';
-import * as fs from 'fs/promises';
 import * as path from 'path';
 import { generateApiToken } from './utils/generate-api-token';
-import { deleteFileIfExists } from '../common/utils/file-system.util';
+import { deleteStorageObject } from '../notes/utils/attachment-storage.util';
 import { StorageConfig } from '../config/configuration';
 import { PUBLIC_PROFILES_PREFIX } from '../config/storage.constants';
+import { STORAGE, type StorageDriver } from '../storage/storage.types';
 import {
   API_TOKEN_MAX_GENERATION_RETRIES,
   BCRYPT_SALT_ROUNDS,
@@ -46,6 +46,8 @@ export class AuthService {
     private twoFactor: TwoFactorService,
     @Inject(StorageConfig.KEY)
     private storageConfig: ConfigType<typeof StorageConfig>,
+    @Inject(STORAGE)
+    private readonly storage: StorageDriver,
   ) {}
 
   async getRegistrationMode() {
@@ -498,14 +500,11 @@ export class AuthService {
       );
     }
 
-    const uploadsDir = this.storageConfig.profilesDir;
-    await fs.mkdir(uploadsDir, { recursive: true });
-
     // File validation is handled at controller level with ParseFilePipe
     const timestamp = Date.now();
     const ext = path.extname(file.originalname);
     const filename = `${userId}-${timestamp}${ext}`;
-    const filePath = path.join(uploadsDir, filename);
+    const storageKey = `profiles/${filename}`;
     const imagePath = `${PUBLIC_PROFILES_PREFIX}/${filename}`;
 
     const oldImagePath: string | null = user.profileImage || null;
@@ -513,7 +512,9 @@ export class AuthService {
 
     try {
       // Save new file first
-      await fs.writeFile(filePath, file.buffer);
+      await this.storage.put(storageKey, file.buffer, {
+        contentType: file.mimetype,
+      });
       fileSaved = true;
 
       // Update database with new image path
@@ -541,7 +542,7 @@ export class AuthService {
     } catch {
       // If database update fails, delete the newly uploaded file
       if (fileSaved) {
-        await deleteFileIfExists(filePath, this.logger);
+        await deleteStorageObject(this.storage, storageKey, this.logger);
       }
       throw coded(
         new BadRequestException(
@@ -601,8 +602,10 @@ export class AuthService {
 
   private async deleteProfileImage(profileImagePath: string): Promise<void> {
     if (!profileImagePath) return;
-    const fullPath = path.join(this.storageConfig.root, profileImagePath);
-    await deleteFileIfExists(fullPath, this.logger);
+    // Stored as "/uploads/profiles/<file>"; the object key drops that prefix.
+    const filename = profileImagePath.split('/').pop();
+    if (!filename) return;
+    await deleteStorageObject(this.storage, `profiles/${filename}`, this.logger);
   }
 
   private async generateUniqueApiToken(): Promise<string> {

@@ -16,6 +16,7 @@ import { TwoFactorService } from './two-factor/two-factor.service';
 import { SessionService } from './sessions/session.service';
 import { coded } from '../common/errors/coded';
 import { ErrorCode } from '../common/errors/error-code';
+import type { StorageDriver } from '../storage/storage.types';
 
 /**
  * AuthService against in-memory user/refresh-token stores with real bcrypt.
@@ -244,6 +245,19 @@ describe('AuthService', () => {
     attachmentsDir: '/data/uploads/attachments',
   };
 
+  const storage = {
+    kind: 'local' as const,
+    supportsDirectUpload: false,
+    put: vi.fn(),
+    get: vi.fn().mockResolvedValue(null),
+    exists: vi.fn().mockResolvedValue(false),
+    delete: vi.fn(),
+    deletePrefix: vi.fn(),
+    copy: vi.fn(),
+    presignUpload: vi.fn().mockResolvedValue(null),
+    presignDownload: vi.fn().mockResolvedValue(null),
+  } as unknown as StorageDriver;
+
   beforeEach(() => {
     users = new Map();
     refreshTokens = new Map();
@@ -257,6 +271,7 @@ describe('AuthService', () => {
       userDeletionService as unknown as UserDeletionService,
       twoFactor,
       storageConfig,
+      storage,
     );
     vi.clearAllMocks();
   });
